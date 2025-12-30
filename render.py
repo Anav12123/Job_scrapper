@@ -13,19 +13,16 @@ def get_logger():
     logger = logging.getLogger("job_scrapper")
 
     if logger.handlers:
-        return logger  # prevent duplicate handlers on rerun
+        return logger
 
     logger.setLevel(logging.INFO)
 
     handler = logging.StreamHandler(sys.stdout)  # ✅ Render-safe
-    formatter = logging.Formatter(
-        "%(asctime)s | %(levelname)s | %(message)s"
-    )
+    formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
     handler.setFormatter(formatter)
 
     logger.addHandler(handler)
     logger.propagate = False
-
     return logger
 
 
@@ -34,45 +31,70 @@ logger.info("Application started")
 
 # ================= CONFIGURATION =================
 
-# 🔐 Read API keys from Render environment variables
+
 API_KEYS = [
     os.getenv("SERPAPI_KEY_1"),
     os.getenv("SERPAPI_KEY_2")
 ]
-
-# Remove empty keys (important)
 API_KEYS = [k for k in API_KEYS if k]
 
 if not API_KEYS:
-    logger.error("No SerpAPI keys found in environment variables")
+    st.error("❌ SerpAPI keys not found in environment variables")
+    logger.error("No SerpAPI keys found")
 
 st.set_page_config(page_title="Intelligence Lead Dashboard", layout="wide")
 
-# ================= CUSTOM CSS =================
+# ================= COUNTRY → GL / HL MAP =================
 
-st.markdown("""
-<style>
-.stApp { background-color: #f8f9fa; }
-section[data-testid="stSidebar"] { background-color: #1e1e1e !important; }
-section[data-testid="stSidebar"] label,
-section[data-testid="stSidebar"] p,
-section[data-testid="stSidebar"] h3,
-section[data-testid="stSidebar"] span {
-    color: white !important;
+COUNTRY_GL_HL_MAP = {
+    "united states": ("us", "en"),
+    "usa": ("us", "en"),
+    "us": ("us", "en"),
+    "america": ("us", "en"),
+
+    "united kingdom": ("gb", "en"),
+    "uk": ("gb", "en"),
+    "britain": ("gb", "en"),
+    "england": ("gb", "en"),
+
+    "uae": ("ae", "en"),
+    "united arab emirates": ("ae", "en"),
+    "dubai": ("ae", "en"),
+
+    "india": ("in", "en"),
+    "canada": ("ca", "en"),
+    "australia": ("au", "en"),
+    "france": ("fr", "fr"),
+    "germany": ("de", "de"),
+    "singapore": ("sg", "en"),
+    "netherlands": ("nl", "nl"),
+    "switzerland": ("ch", "de"),
+    "sweden": ("se", "sv"),
+    "ireland": ("ie", "en"),
+    "israel": ("il", "en"),
+    "saudi arabia": ("sa", "ar"),
+    "qatar": ("qa", "ar"),
+    "oman": ("om", "ar"),
+    "bahrain": ("bh", "ar"),
 }
-div[data-testid="stTextInput"] input {
-    background-color: #ffffff !important;
-    border: 1px solid #ced4da !important;
-}
-.stButton>button {
-    background-color: #10a37f;
-    color: white;
-    border-radius: 8px;
-    font-weight: 600;
-    height: 3em;
-}
-</style>
-""", unsafe_allow_html=True)
+
+# ================= COUNTRY EXTRACTION =================
+
+def extract_country(location):
+    if not location:
+        return "Unknown"
+
+    loc = location.lower()
+
+    if "remote" in loc:
+        return "Remote"
+
+    for key in COUNTRY_GL_HL_MAP:
+        if key in loc:
+            return key.title()
+
+    parts = location.split(",")
+    return parts[-1].strip().title() if len(parts) > 1 else "Unknown"
 
 # ================= SIDEBAR =================
 
@@ -80,35 +102,41 @@ with st.sidebar:
     st.title("⚙️ Search Logic")
 
     date_val = st.selectbox(
-        "📅 Timeline (Freshness)",
+        "📅 Timeline",
         ["All", "today", "3days", "week", "month"]
     )
 
     type_val = st.selectbox(
-        "💼 Job Nature (Employment)",
+        "💼 Employment Type",
         ["All", "FULLTIME", "CONTRACTOR", "INTERN"]
     )
 
-    target = st.slider("🎯 Target Leads Count", 10, 100, 50)
+    target = st.slider("🎯 Target Leads", 10, 100, 50)
 
     st.divider()
-    st.caption("✅ Intelligence Engine Active")
+    st.caption("✅ Render Deployed")
 
 # ================= MAIN UI =================
 
 st.title("🚀 Market Intelligence Dashboard")
-st.markdown("Automated Talent Acquisition & Market Analysis Tool.")
 
-c1, c2 = st.columns(2)
-with c1:
-    job_q = st.text_input("🔍 Target Job Role", placeholder="e.g. Salesforce Developer")
-with c2:
-    loc_q = st.text_input("📍 Market Location", placeholder="e.g. Dubai, UAE")
+job_q = st.text_input("🔍 Job Role", placeholder="Salesforce Developer")
+loc_q = st.text_input("📍 Location", placeholder="USA, UK, India, Dubai")
 
 # ================= SEARCH ENGINE =================
 
 def get_leads(q, loc, date_f, type_f, limit):
-    logger.info(f"Search started | Role={q} | Location={loc} | Limit={limit}")
+    logger.info(f"Search started | {q} | {loc}")
+
+    loc_lower = loc.lower()
+    gl, hl = ("us", "en")
+
+    for k, v in COUNTRY_GL_HL_MAP.items():
+        if k in loc_lower:
+            gl, hl = v
+            break
+
+    logger.info(f"Detected gl={gl}, hl={hl}")
 
     all_jobs = []
     seen = set()
@@ -122,17 +150,17 @@ def get_leads(q, loc, date_f, type_f, limit):
         chips.append(f"employment_type:{type_f}")
     chips_q = ",".join(chips) if chips else None
 
-    with st.spinner("Analyzing Market..."):
+    with st.spinner("Fetching jobs..."):
         while len(all_jobs) < limit and api_index < len(API_KEYS):
-
-            logger.info(f"Using API key index {api_index}")
 
             params = {
                 "engine": "google_jobs",
                 "q": q,
                 "location": loc,
+                "gl": gl,
+                "hl": hl,
                 "chips": chips_q,
-                "api_key": API_KEYS[api_index]
+                "api_key": API_KEYS[api_index],
             }
 
             if token:
@@ -141,8 +169,6 @@ def get_leads(q, loc, date_f, type_f, limit):
             try:
                 res = GoogleSearch(params).get_dict()
                 jobs = res.get("jobs_results", [])
-
-                logger.info(f"Jobs fetched: {len(jobs)}")
 
                 if not jobs:
                     api_index += 1
@@ -159,9 +185,10 @@ def get_leads(q, loc, date_f, type_f, limit):
                         "Job Title": j.get("title"),
                         "Company": j.get("company_name"),
                         "Location": j.get("location"),
-                        "Type": j.get("job_type", "Not Specified"),
-                        "Market Source": j.get("via"),
-                        "Posted": j.get("detected_extensions", {}).get("posted_at", "Recent"),
+                        "Country": extract_country(j.get("location")),
+                        "Type": j.get("job_type"),
+                        "Source": j.get("via"),
+                        "Posted": j.get("detected_extensions", {}).get("posted_at"),
                         "Apply Link": j.get("apply_options", [{}])[0].get("link")
                     })
 
@@ -169,60 +196,46 @@ def get_leads(q, loc, date_f, type_f, limit):
                         break
 
                 token = res.get("serpapi_pagination", {}).get("next_page_token")
-
                 if not token:
                     api_index += 1
                     token = None
 
             except Exception as e:
-                logger.error(f"Error occurred: {e}", exc_info=True)
+                logger.error(str(e))
                 api_index += 1
                 token = None
 
-    logger.info(f"Search completed | Total leads collected: {len(all_jobs)}")
+    logger.info(f"Collected {len(all_jobs)} jobs")
     return all_jobs
 
 # ================= REPORT =================
 
-if st.button("Generate Final Report"):
+if st.button("Generate Report"):
     if not job_q or not loc_q:
-        st.error("Please fill in both Role and Location.")
-        logger.warning("Missing input fields")
+        st.error("Please enter both Job Role and Location")
     else:
         results = get_leads(job_q, loc_q, date_val, type_val, target)
 
         if not results:
-            st.warning("No data found. Try broader keywords.")
-            logger.warning("No results found")
+            st.warning("No jobs found")
         else:
             df = pd.DataFrame(results)
 
             m1, m2, m3 = st.columns(3)
-            m1.metric("Leads Identified", len(df))
-            m2.metric("Data Status", "Verified")
-            m3.metric("Market Sentiment", "Active")
+            m1.metric("Leads", len(df))
+            m2.metric("Countries", df["Country"].nunique())
+            m3.metric("Status", "Live")
 
-            st.markdown("### 📊 Market Breakdown")
-
-            v1, v2 = st.columns(2)
-            with v1:
-                fig1 = px.pie(df, names="Type", title="Employment Mix", hole=0.4)
-                st.plotly_chart(fig1, width="stretch")
-
-            with v2:
-                src = df["Market Source"].value_counts().reset_index()
-                src.columns = ["Platform", "Leads"]
-                fig2 = px.bar(src, x="Platform", y="Leads", title="Top Hiring Platforms", text="Leads")
-                st.plotly_chart(fig2, width="stretch")
-
-            st.markdown("### 📋 Detailed Lead Inventory")
-            st.dataframe(df, width="stretch")
-
-            st.download_button(
-                "📥 Download Final CSV Report",
-                df.to_csv(index=False),
-                f"Report_{datetime.now().strftime('%Y%m%d')}.csv",
-                "text/csv"
+            st.plotly_chart(
+                px.pie(df, names="Type", title="Employment Mix"),
+                use_container_width=True
             )
 
-            logger.info("Report generated successfully")
+            st.dataframe(df, use_container_width=True)
+
+            st.download_button(
+                "📥 Download CSV",
+                df.to_csv(index=False),
+                f"jobs_{datetime.now().strftime('%Y%m%d')}.csv",
+                "text/csv"
+            )
