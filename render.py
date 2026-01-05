@@ -206,44 +206,86 @@ def get_leads_linkedin(q, loc, date_f, type_f, limit):
         "x-rapidapi-host": "jobs-api14.p.rapidapi.com"
     }
 
-    # Map type_f to LinkedIn values
+    # Map date_f to LinkedIn datePosted values (approximate; API supports day/week/month)
+    date_map = {
+        "All": None,
+        "today": "day",
+        "3days": "week",  # Closest match
+        "week": "week",
+        "month": "month"
+    }
+    date_posted = date_map.get(date_f)
+
+    # Map type_f to LinkedIn employmentTypes
     type_map = {
         "FULLTIME": "fulltime",
         "CONTRACTOR": "contractor",
         "INTERN": "intern",
-        "All": "fulltime;contractor;intern;parttime"
+        "All": "fulltime;contractor;parttime;intern;temporary"
     }
     employment_types = type_map.get(type_f, type_map["All"])
 
+    # Base params
     params = {
         "query": q,
-        "location": loc,
+        "location": loc or "Worldwide",
         "workplaceTypes": "remote;hybrid;onSite",
         "employmentTypes": employment_types,
-        "limit": limit
+        "experienceLevels": "intern;entry;associate;midSenior;director",  # Always include broad experience levels
+        "limit": min(limit, 50)  # API limit per page; adjust as needed
     }
 
-    try:
-        res = requests.get(url, headers=headers, params=params)
-        data = res.json().get("data", [])
-    except Exception as e:
-        logger.error(f"LinkedIn API error: {e}")
-        return []
+    if date_posted:
+        params["datePosted"] = date_posted
 
-    results = []
-    for j in data:
-        results.append({
-            "Job Title": j.get("title"),
-            "Company": j.get("company", {}).get("name"),
-            "Location": j.get("location"),
-            "Country": extract_country(j.get("location")),
-            "Type": j.get("employmentType", "Not Specified"),
-            "Market Source": "LinkedIn (RapidAPI)",
-            "Posted": j.get("postedAt", "Unknown"),
-            "Apply Link": j.get("applyUrl"),
-            "Job Description": j.get("description", "Not available")
-        })
-    return results
+    all_jobs, seen = [], set()
+    next_token = None
+
+    while len(all_jobs) < limit:
+        if next_token:
+            params["token"] = next_token
+
+        try:
+            res = requests.get(url, headers=headers, params=params)
+            res.raise_for_status()
+            data = res.json()
+            jobs = data.get("data", [])
+
+            if not jobs:
+                break
+
+            for j in jobs:
+                key = f"{j.get('title')}-{j.get('companyName')}-{j.get('location')}"
+                if key in seen:
+                    continue
+                seen.add(key)
+
+                all_jobs.append({
+                    "Job Title": j.get("title"),
+                    "Company": j.get("companyName", "Unknown"),
+                    "Location": j.get("location"),
+                    "Country": extract_country(j.get("location")),
+                    "Type": j.get("employmentType", type_f if type_f != "All" else "Not Specified"),
+                    "Market Source": "LinkedIn (RapidAPI)",
+                    "Posted": j.get("postedTimeAgo", j.get("datePosted", "Unknown")),
+                    "Apply Link": j.get("applyUrl", f"https://www.linkedin.com/jobs/view/{j.get('id')}"),  # Fallback to LinkedIn job URL
+                    "Job Description": j.get("description", "Not available (use /job-details endpoint for full desc)")
+                })
+
+                if len(all_jobs) >= limit:
+                    break
+
+            next_token = data.get("meta", {}).get("nextToken")
+            if not next_token:
+                break
+
+            time.sleep(0.5)  # Rate limiting
+
+        except Exception as e:
+            logger.error(f"LinkedIn API error: {e}")
+            break
+
+    return all_jobs[:limit]
 
 # ================= JSEARCH - WITH JOB TYPE & DATE FILTER (via query) =================
 def get_leads_jsearch(q, loc, date_f, type_f, limit):
@@ -487,3 +529,4 @@ if st.button("Generate Final Report"):
             )
 
             st.success(f"Successfully generated report with {len(df)} leads!")
+
