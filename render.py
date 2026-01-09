@@ -183,7 +183,8 @@ def get_leads_serpapi(q, loc, date_f, type_f, limit):
                     "Market Source": "Google Jobs (SerpAPI)",
                     "Posted": j.get("detected_extensions", {}).get("posted_at", "Recent"),
                     "Apply Link": j.get("apply_options", [{}])[0].get("link"),
-                    "Job Description": "Not available (basic view)"
+                    "Job Description": "Not available (basic view)",
+                    "Company URL": j.get("via", "Not available")
                 })
 
                 if len(all_jobs) >= limit:
@@ -199,6 +200,8 @@ def get_leads_serpapi(q, loc, date_f, type_f, limit):
     return all_jobs
 
 # ================= LINKEDIN (RapidAPI) - WITH JOB TYPE FILTER =================
+import requests
+
 def get_leads_linkedin(q, loc, date_f, type_f, limit):
     url = "https://jobs-api14.p.rapidapi.com/v2/linkedin/search"
     headers = {
@@ -269,7 +272,8 @@ def get_leads_linkedin(q, loc, date_f, type_f, limit):
                     "Market Source": "LinkedIn (RapidAPI)",
                     "Posted": j.get("postedTimeAgo", j.get("datePosted", "Unknown")),
                     "Apply Link": j.get("applyUrl", f"https://www.linkedin.com/jobs/view/{j.get('id')}"),  # Fallback to LinkedIn job URL
-                    "Job Description": j.get("description", "Not available (use /job-details endpoint for full desc)")
+                    "Job Description": j.get("description", "Not available (use /job-details endpoint for full desc)"),
+                    "Company URL": j.get("companyUrl", "Not available")  # Add this line
                 })
 
                 if len(all_jobs) >= limit:
@@ -370,7 +374,8 @@ def get_leads_jsearch(q, loc, date_f, type_f, limit):
             "Market Source": "JSearch (Enhanced Google Jobs)",
             "Posted": job.get("job_posted_at", "Recent"),
             "Apply Link": job.get("job_apply_link"),
-            "Job Description": description
+            "Job Description": description,
+            "Company URL": job.get("employer_website", "Not available")
         })
 
         if len(results) >= limit:
@@ -515,7 +520,7 @@ if st.button("Generate Final Report"):
             # ================= TABLE =================
             st.markdown("### 📋 Detailed Lead Inventory")
             st.dataframe(
-                df[["Job Title", "Company", "Location", "Country", "Type", "Posted", "Apply Link"]],
+                df[["Job Title", "Company", "Location", "Country", "Type", "Posted", "Apply Link", "Company URL"]],  # Add "Company URL" here
                 use_container_width=True
             )
 
@@ -529,4 +534,3 @@ if st.button("Generate Final Report"):
             )
 
             st.success(f"Successfully generated report with {len(df)} leads!")
-
